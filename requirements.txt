@@ -3,6 +3,9 @@ pybullet==3.2.7
 matplotlib==3.11.2
 tensorboard==2.21.0
 robosuite==1.5.2
+# robosuite 1.5.2 uses MuJoCo 3.x joint and mass-matrix bindings.
+# MuJoCo 4.0.0 fails during Panda environment initialization.
+mujoco==3.3.7
 termcolor==3.3.0
 h5py==3.16.0
 numpy>=1.22.0

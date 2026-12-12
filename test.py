@@ -1,65 +1,81 @@
+"""Check Panda Door initialization, reset and stepping without checkpoints.
 
+Run ``python test.py`` headlessly or ``python test.py --render --steps 200``
+to open the MuJoCo viewer. No training or checkpoint files are written.
+"""
+
+import argparse
+from importlib.metadata import version
 import time
-import os
-import gymnasium as gym
+
 import numpy as np
-from torch.utils.tensorboard import SummaryWriter
 import robosuite as suite
 from robosuite.wrappers import GymWrapper
 
-if __name__ == "__main__":
 
-    os.makedirs("tmp/td3", exist_ok=True)
-
-    env_name = "Door"
-
-    # Load Panda's default composite controller
-    controller_config = suite.load_composite_controller_config(
-        robot="Panda"
-    )
-
-    # Load joint velocity control for the Panda arm
-    joint_velocity_config = suite.load_part_controller_config(
-        default_controller="JOINT_VELOCITY"
-    )
-
-    # Replace only the right arm controller
-    gripper_config = controller_config["body_parts"]["right"].get(
+def create_environment(*, render=False, steps=20):
+    controller = suite.load_composite_controller_config(robot="Panda")
+    velocity = suite.load_part_controller_config(default_controller="JOINT_VELOCITY")
+    velocity["gripper"] = controller["body_parts"]["right"].get(
         "gripper", {"type": "GRIP"}
     )
+    controller["body_parts"]["right"] = velocity
 
-    controller_config["body_parts"]["right"] = {
-        **joint_velocity_config,
-        "gripper": gripper_config,
-    }
-
-    # Verify configuration before creating environment
-    print("Composite controller:", controller_config["type"])
-    print(
-        "Arm controller:",
-        controller_config["body_parts"]["right"]["type"]
-    )
-
-    assert controller_config["type"] == "BASIC"
-    assert (
-        controller_config["body_parts"]["right"]["type"]
-        == "JOINT_VELOCITY"
-    )
-
-    # Create environment
-    env = suite.make(
-        env_name,
+    raw = suite.make(
+        "Door",
         robots=["Panda"],
-        controller_configs=controller_config,
-        has_renderer=True,
+        controller_configs=controller,
+        has_renderer=render,
+        renderer="mjviewer",
         has_offscreen_renderer=False,
         use_camera_obs=False,
         render_camera="frontview",
-        horizon=300,
+        horizon=steps,
         reward_shaping=True,
         control_freq=20,
     )
+    return GymWrapper(raw)
 
-    env = GymWrapper(env)
 
-    env.close()
+def check_observation(observation, shape):
+    if observation.shape != shape or not np.isfinite(observation).all():
+        raise RuntimeError(f"Invalid observation: expected finite values with shape {shape}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--render", action="store_true", help="Open the desktop viewer")
+    parser.add_argument("--steps", type=int, default=20, help="Simulation steps per reset")
+    args = parser.parse_args()
+    if args.steps < 1:
+        parser.error("--steps must be positive")
+
+    print(f"robosuite {version('robosuite')} | MuJoCo {version('mujoco')}", flush=True)
+    env = create_environment(render=args.render, steps=args.steps)
+    try:
+        if env.action_space.shape != (8,):
+            raise RuntimeError("Expected seven Panda joint velocities plus one gripper action")
+        rng = np.random.default_rng(42)
+        # A second reset also exercises model rebuilding and controller setup.
+        for episode in range(2):
+            observation, _ = env.reset()
+            check_observation(observation, env.observation_space.shape)
+            for step in range(args.steps):
+                action = rng.uniform(-0.1, 0.1, size=env.action_space.shape)
+                observation, reward, terminated, truncated, _ = env.step(action)
+                check_observation(observation, env.observation_space.shape)
+                if not np.isfinite(reward):
+                    raise RuntimeError("Non-finite simulation reward")
+                if args.render:
+                    env.render()
+                    time.sleep(0.05)
+                if terminated or truncated:
+                    break
+            print(f"Reset {episode + 1}: {step + 1} steps passed", flush=True)
+        print(f"PASS: Panda Door | observations {env.observation_space.shape} | actions (8,)")
+    finally:
+        env.close()
+
+
+if __name__ == "__main__":
+    main()

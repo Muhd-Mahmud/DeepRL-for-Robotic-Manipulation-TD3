@@ -9,6 +9,12 @@ A robotics learning project exploring **Twin Delayed Deep Deterministic Policy G
 
 The published snapshot includes actor/critic networks, a replay buffer, and a checkpoint-free simulator test. The complete training loop and grasp/alignment experiments are under development in the local workspace; they are not yet included in the published snapshot. This repository does not claim a benchmark success rate or distribute trained weights.
 
+## Simulation preview
+
+[![Franka Panda moving beside the door in the MuJoCo simulator](assets/panda-door-demo.gif)](assets/panda-door-demo.mp4)
+
+Eight seconds from the local Panda Door simulation, cropped to the MuJoCo viewer. [Watch the MP4 clip](assets/panda-door-demo.mp4).
+
 ## Quick start
 
 Use Python 3.11 on Linux with a desktop session for the viewer. Headless simulation does not need a display or CUDA.
